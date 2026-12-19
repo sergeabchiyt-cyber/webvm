@@ -89,7 +89,9 @@ jobs:
 
   build:
     needs: guard_clause # Dependency
-    runs-on: ubuntu-latest # Image to run the worker on.
+    # Pinned to ubuntu-24.04 (Docker 28.0.4) to avoid the Docker 29.4.2 regression on ubuntu-latest
+    # that blocks socketcall(2) and breaks DNS in i386 glibc-based containers.
+    runs-on: ubuntu-24.04
 
     env:
       TAG: "ext2-webvm-base-image" # Tag of docker image.
@@ -113,14 +115,13 @@ jobs:
       - run: sudo mkdir -p $DEPLOY_DIR
 
       # Build the i386 Dockerfile image.
-      # --security-opt seccomp=unconfined is required because Docker 29+ on ubuntu-latest blocks
-      # the socketcall(2) syscall under the default seccomp profile, which breaks DNS resolution
-      # inside i386 glibc-based containers (causing "Temporary failure resolving" errors during apt-get).
-      - run: docker build . --tag $TAG --file ${{ github.event.inputs.DOCKERFILE_PATH }} --platform=i386 --security-opt seccomp=unconfined
+      # --network=host is a defensive measure so the build container uses the runner's
+      # working network stack and DNS even if Docker is later upgraded on ubuntu-24.04.
+      - run: docker build . --tag $TAG --file ${{ github.event.inputs.DOCKERFILE_PATH }} --platform=i386 --network=host
       
       # Run the docker image so that we can export the container.
       # Run the Docker container with the Google Public DNS nameservers: 8.8.8.8, 8.8.4.4
-      # Same seccomp override is applied here so the --dns flags actually take effect.
+      # --security-opt seccomp=unconfined ensures the --dns flags take effect on Docker 29+ too.
       - run: |
           docker run --security-opt seccomp=unconfined --dns 8.8.8.8 --dns 8.8.4.4 -d $TAG
           echo "CONTAINER_ID=$(sudo docker ps -aq)" >> $GITHUB_ENV
