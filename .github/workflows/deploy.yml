@@ -113,12 +113,16 @@ jobs:
       - run: sudo mkdir -p $DEPLOY_DIR
 
       # Build the i386 Dockerfile image.
-      - run: docker build . --tag $TAG --file ${{ github.event.inputs.DOCKERFILE_PATH }} --platform=i386
+      # --security-opt seccomp=unconfined is required because Docker 29+ on ubuntu-latest blocks
+      # the socketcall(2) syscall under the default seccomp profile, which breaks DNS resolution
+      # inside i386 glibc-based containers (causing "Temporary failure resolving" errors during apt-get).
+      - run: docker build . --tag $TAG --file ${{ github.event.inputs.DOCKERFILE_PATH }} --platform=i386 --security-opt seccomp=unconfined
       
       # Run the docker image so that we can export the container.
       # Run the Docker container with the Google Public DNS nameservers: 8.8.8.8, 8.8.4.4
+      # Same seccomp override is applied here so the --dns flags actually take effect.
       - run: |
-          docker run --dns 8.8.8.8 --dns 8.8.4.4 -d $TAG
+          docker run --security-opt seccomp=unconfined --dns 8.8.8.8 --dns 8.8.4.4 -d $TAG
           echo "CONTAINER_ID=$(sudo docker ps -aq)" >> $GITHUB_ENV
 
       # We extract the CMD, we first need to figure whether the Dockerfile uses CMD or an Entrypoint.
